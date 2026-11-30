@@ -5,6 +5,7 @@ import {
   expect,
   beforeAll,
   beforeEach,
+  afterEach,
   afterAll
 } from '@jest/globals'
 import * as path from 'path'
@@ -52,9 +53,12 @@ jest.unstable_mockModule('@actions/core', () => ({
 }))
 
 // Mock @actions/github before loading input-helper
+const mockCompareCommits = jest.fn<() => Promise<unknown>>()
 jest.unstable_mockModule('@actions/github', () => ({
   context: mockGithubContext,
-  getOctokit: jest.fn()
+  getOctokit: jest.fn(() => ({
+    rest: {repos: {compareCommitsWithBasehead: mockCompareCommits}}
+  }))
 }))
 
 // Mock fs-helper
@@ -263,6 +267,96 @@ describe('input-helper tests', () => {
         mockGithubContext.eventName = originalEvent
         mockGithubContext.payload = originalPayload
       }
+    })
+  })
+
+  describe('explicit checkout pins on a fork PR workflow_run', () => {
+    const workflowSha = '1234567890123456789012345678901234567890'
+    const ancestorSha = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+    const mergeSha = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
+
+    beforeEach(() => {
+      inputs.token = 'checkout-token'
+      mockGithubContext.eventName = 'workflow_run'
+      mockGithubContext.payload = {
+        repository: {id: 100},
+        workflow_run: {
+          event: 'pull_request',
+          head_repository: {id: 200, full_name: 'fork-owner/some-repo'},
+          head_sha: 'cccccccccccccccccccccccccccccccccccccccc'
+        }
+      }
+      mockCompareCommits.mockReset()
+      mockCompareCommits.mockRejectedValue(new Error('API unavailable'))
+    })
+
+    afterEach(() => {
+      mockGithubContext.eventName = ''
+      mockGithubContext.payload = {}
+    })
+
+    it.each([
+      ['a PR merge commit outside workflow history', workflowSha, ancestorSha],
+      ['a comparison against an unexpected base', ancestorSha, mergeSha]
+    ])('refuses %s without PR metadata', async (_, base, mergeBase) => {
+      inputs.ref = mergeSha
+      mockCompareCommits.mockResolvedValue({
+        data: {
+          base_commit: {sha: base},
+          merge_base_commit: {sha: mergeBase}
+        }
+      })
+
+      await expect(inputHelper.getInputs()).rejects.toThrow(
+        /Refusing to check out the requested commit/
+      )
+    })
+
+    it('allows a pin verified to be in workflow history', async () => {
+      inputs.ref = ancestorSha.toUpperCase()
+      mockCompareCommits.mockResolvedValue({
+        data: {
+          base_commit: {sha: workflowSha},
+          merge_base_commit: {sha: ancestorSha}
+        }
+      })
+
+      await expect(inputHelper.getInputs()).resolves.toMatchObject({
+        ref: '',
+        commit: inputs.ref
+      })
+    })
+
+    it('refuses a pin if the comparison is unavailable', async () => {
+      inputs.ref = mergeSha
+
+      await expect(inputHelper.getInputs()).rejects.toThrow(
+        /Unable to verify the requested commit/
+      )
+    })
+
+    it('allows a pin when the workflow explicitly opts out', async () => {
+      inputs.ref = mergeSha
+      inputs['allow-unsafe-pr-checkout'] = 'true'
+
+      await expect(inputHelper.getInputs()).resolves.toMatchObject({
+        ref: '',
+        commit: mergeSha
+      })
+      expect(mockCompareCommits).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['default checkout', '', 'refs/heads/some-ref', workflowSha],
+      ['named branch', 'refs/heads/main', 'refs/heads/main', undefined],
+      ['workflow commit', workflowSha, '', workflowSha]
+    ])('allows %s without a comparison', async (_, inputRef, ref, commit) => {
+      inputs.ref = inputRef
+
+      const settings = await inputHelper.getInputs()
+      expect(settings.ref).toBe(ref)
+      expect(settings.commit).toBe(commit)
+      expect(mockCompareCommits).not.toHaveBeenCalled()
     })
   })
 })
