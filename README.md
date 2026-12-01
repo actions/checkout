@@ -32,6 +32,8 @@ You are welcome to still raise bugs in this repo.
 
 Please refer to the [release page](https://github.com/actions/checkout/releases/latest) for the latest release notes.
 
+- Verifies explicit SHA pins in fork pull request `workflow_run` workflows against trusted workflow history. The checkout token requires `contents: read`.
+
 # Usage
 
 <!-- start usage -->
