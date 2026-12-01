@@ -4,6 +4,8 @@
 
 Checkout v5 now supports Node.js 24
 
+- Verifies explicit SHA pins in fork pull request `workflow_run` workflows against trusted workflow history. The checkout token requires `contents: read`.
+
 # Checkout V4
 
 This action checks-out your repository under `$GITHUB_WORKSPACE`, so your workflow can access it.
