@@ -10,7 +10,10 @@ export interface IUnsafePrCheckoutInput {
   allowUnsafePrCheckout: boolean
 }
 
-export function assertSafePrCheckout(input: IUnsafePrCheckoutInput): void {
+export function assertSafePrCheckout(
+  input: IUnsafePrCheckoutInput,
+  authToken: string
+): void | Promise<void> {
   if (input.allowUnsafePrCheckout) {
     return
   }
@@ -60,14 +63,30 @@ export function assertSafePrCheckout(input: IUnsafePrCheckoutInput): void {
     typeof prHeadRepoFullName === 'string' &&
     input.qualifiedRepository.toLowerCase() === prHeadRepoFullName.toLowerCase()
   const refMatchesPullPattern = PR_REF_PATTERN.test(input.ref)
-  const commitMatchesPrHeadSha =
-    !!input.commit && prShas.includes(input.commit.toLowerCase())
+  const commit = input.commit && input.commit.toLowerCase()
+  const commitMatchesPrHeadSha = !!commit && prShas.includes(commit)
 
   if (
     !repositoryMatchesPrHead &&
     !refMatchesPullPattern &&
     !commitMatchesPrHeadSha
   ) {
+    if (
+      eventName === 'workflow_run' &&
+      !input.ref &&
+      commit &&
+      input.qualifiedRepository.toLowerCase() ===
+        `${github.context.repo.owner}/${github.context.repo.repo}`.toLowerCase()
+    ) {
+      return commitIsInWorkflowHistory(authToken, commit).then(isInHistory => {
+        if (!isInHistory) {
+          throw new Error(
+            'Refusing to check out the requested commit for this fork pull request. ' +
+              'The commit is not verified to be in the workflow commit history. Use a trusted branch ref.'
+          )
+        }
+      })
+    }
     return
   }
 
@@ -79,6 +98,40 @@ export function assertSafePrCheckout(input: IUnsafePrCheckoutInput): void {
       `at https://gh.io/securely-using-pull_request_target and set 'allow-unsafe-pr-checkout: true' ` +
       `on the actions/checkout step.`
   )
+}
+
+async function commitIsInWorkflowHistory(
+  authToken: string,
+  commit: string
+): Promise<boolean> {
+  const workflowSha = github.context.sha.toLowerCase()
+  if (!/^[0-9a-f]{40}$/.test(workflowSha)) {
+    throw new Error(
+      'Unable to verify the requested commit: the workflow commit SHA is missing or invalid.'
+    )
+  }
+  if (commit === workflowSha) {
+    return true
+  }
+
+  const {owner, repo} = github.context.repo
+  try {
+    const {data} = await new github.GitHub(authToken).repos.compareCommits({
+      owner,
+      repo,
+      base: workflowSha,
+      head: commit
+    })
+    return (
+      data.base_commit.sha === workflowSha &&
+      data.merge_base_commit.sha === commit
+    )
+  } catch (error) {
+    throw new Error(
+      'Unable to verify the requested commit against the workflow commit history. ' +
+        'Check that the checkout token has contents: read, or use a trusted branch ref.'
+    )
+  }
 }
 
 function pushIfSha(target: string[], value: unknown): void {
