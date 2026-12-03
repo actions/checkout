@@ -182,7 +182,8 @@ export async function getInputs(): Promise<IGitSourceSettings> {
         ref: result.ref,
         commit: result.commit,
         allowUnsafePrCheckout: result.allowUnsafePrCheckout,
-        githubServerUrl: result.githubServerUrl
+        githubServerUrl: result.githubServerUrl,
+        usesSsh: !!result.sshKey
       },
       result.authToken
     )
