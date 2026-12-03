@@ -10,6 +10,7 @@ export interface IUnsafePrCheckoutInput {
   commit: string | undefined
   allowUnsafePrCheckout: boolean
   githubServerUrl?: string
+  usesSsh?: boolean
 }
 
 export function assertSafePrCheckout(
@@ -79,13 +80,9 @@ export function assertSafePrCheckout(
       commit &&
       input.qualifiedRepository.toLowerCase() ===
         `${github.context.repo.owner}/${github.context.repo.repo}`.toLowerCase() &&
-      getServerUrl(input.githubServerUrl).origin === getServerUrl().origin
+      fetchesFromWorkflowServer(input)
     ) {
-      return commitIsInWorkflowHistory(
-        authToken,
-        commit,
-        input.githubServerUrl
-      ).then(isInHistory => {
+      return commitIsInWorkflowHistory(authToken, commit).then(isInHistory => {
         if (!isInHistory) {
           throw new Error(
             'Refusing to check out the requested commit for this fork pull request. ' +
@@ -107,10 +104,19 @@ export function assertSafePrCheckout(
   )
 }
 
+// SSH fetch URLs keep only the hostname, so the scheme and port cannot
+// distinguish the checkout server from the workflow server.
+function fetchesFromWorkflowServer(input: IUnsafePrCheckoutInput): boolean {
+  const checkoutServer = getServerUrl(input.githubServerUrl)
+  const workflowServer = getServerUrl()
+  return input.usesSsh
+    ? checkoutServer.hostname === workflowServer.hostname
+    : checkoutServer.origin === workflowServer.origin
+}
+
 async function commitIsInWorkflowHistory(
   authToken: string,
-  commit: string,
-  githubServerUrl?: string
+  commit: string
 ): Promise<boolean> {
   const workflowSha = github.context.sha.toLowerCase()
   if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(workflowSha)) {
@@ -125,7 +131,7 @@ async function commitIsInWorkflowHistory(
   const {owner, repo} = github.context.repo
   try {
     const {data} = await github
-      .getOctokit(authToken, {baseUrl: getServerApiUrl(githubServerUrl)})
+      .getOctokit(authToken, {baseUrl: getServerApiUrl()})
       .rest.repos.compareCommitsWithBasehead({
         owner,
         repo,
