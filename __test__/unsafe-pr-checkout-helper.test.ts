@@ -72,9 +72,9 @@ describe('unsafe-pr-checkout-helper', () => {
       owner: 'some-owner',
       repo: 'some-repo'
     })
-    jest.spyOn(github, 'getOctokit').mockReturnValue(
-      {rest: {repos: {compareCommitsWithBasehead: mockCompareCommits}}} as any
-    )
+    jest.spyOn(github, 'getOctokit').mockReturnValue({
+      rest: {repos: {compareCommitsWithBasehead: mockCompareCommits}}
+    } as any)
   })
 
   afterEach(() => {
