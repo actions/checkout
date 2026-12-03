@@ -42024,8 +42024,8 @@ async function assertSafePrCheckout(input, authToken) {
             const { owner, repo } = github_context.repo;
             if (input.qualifiedRepository.toLowerCase() ===
                 `${owner}/${repo}`.toLowerCase() &&
-                getServerUrl(input.githubServerUrl).origin === getServerUrl().origin &&
-                !(await commitIsInWorkflowHistory(authToken, owner, repo, commit, input.githubServerUrl))) {
+                fetchesFromWorkflowServer(input) &&
+                !(await commitIsInWorkflowHistory(authToken, owner, repo, commit))) {
                 throw new Error('Refusing to check out the requested commit for this fork pull request. ' +
                     'The commit is not verified to be in the workflow commit history. Use a trusted branch ref.');
             }
@@ -42039,7 +42039,16 @@ async function assertSafePrCheckout(input, authToken) {
         `at https://gh.io/securely-using-pull_request_target and set 'allow-unsafe-pr-checkout: true' ` +
         `on the actions/checkout step.`);
 }
-async function commitIsInWorkflowHistory(authToken, owner, repo, commit, githubServerUrl) {
+// SSH fetch URLs keep only the hostname, so the scheme and port cannot
+// distinguish the checkout server from the workflow server.
+function fetchesFromWorkflowServer(input) {
+    const checkoutServer = getServerUrl(input.githubServerUrl);
+    const workflowServer = getServerUrl();
+    return input.usesSsh
+        ? checkoutServer.hostname === workflowServer.hostname
+        : checkoutServer.origin === workflowServer.origin;
+}
+async function commitIsInWorkflowHistory(authToken, owner, repo, commit) {
     const workflowSha = github_context.sha?.toLowerCase() || '';
     if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(workflowSha)) {
         throw new Error('Unable to verify the requested commit: the workflow commit SHA is missing or invalid.');
@@ -42049,7 +42058,7 @@ async function commitIsInWorkflowHistory(authToken, owner, repo, commit, githubS
     }
     try {
         // Compare immutable commits so the result does not depend on current PR metadata.
-        const { data } = await getOctokit(authToken, { baseUrl: getServerApiUrl(githubServerUrl) })
+        const { data } = await getOctokit(authToken, { baseUrl: getServerApiUrl() })
             .rest.repos.compareCommitsWithBasehead({
             owner,
             repo,
@@ -42255,7 +42264,8 @@ async function getInputs() {
             ref: result.ref,
             commit: result.commit,
             allowUnsafePrCheckout: result.allowUnsafePrCheckout,
-            githubServerUrl: result.githubServerUrl
+            githubServerUrl: result.githubServerUrl,
+            usesSsh: !!result.sshKey
         }, result.authToken);
     }
     return result;

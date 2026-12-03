@@ -273,12 +273,14 @@ describe('input-helper tests', () => {
 
   describe('explicit checkout pins on a fork PR workflow_run', () => {
     const originalServerUrl = process.env['GITHUB_SERVER_URL']
+    const originalApiUrl = process.env['GITHUB_API_URL']
     const workflowSha = '1234567890123456789012345678901234567890'
     const ancestorSha = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
     const mergeSha = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
 
     beforeEach(() => {
       process.env['GITHUB_SERVER_URL'] = 'https://github.com'
+      process.env['GITHUB_API_URL'] = 'https://api.github.com'
       inputs.token = 'checkout-token'
       mockGithubContext.eventName = 'workflow_run'
       mockGithubContext.payload = {
@@ -300,6 +302,11 @@ describe('input-helper tests', () => {
         delete process.env['GITHUB_SERVER_URL']
       } else {
         process.env['GITHUB_SERVER_URL'] = originalServerUrl
+      }
+      if (originalApiUrl === undefined) {
+        delete process.env['GITHUB_API_URL']
+      } else {
+        process.env['GITHUB_API_URL'] = originalApiUrl
       }
     })
 
@@ -329,9 +336,10 @@ describe('input-helper tests', () => {
       ],
       ['https://org.ghe.com', 'https://org.ghe.com/', 'https://api.org.ghe.com']
     ])(
-      'uses the checkout API URL for workflow history on %s',
+      'uses the workflow API URL for workflow history on %s',
       async (workflowServer, checkoutServer, apiUrl) => {
         process.env['GITHUB_SERVER_URL'] = workflowServer
+        process.env['GITHUB_API_URL'] = apiUrl
         inputs['github-server-url'] = checkoutServer
         inputs.ref = ancestorSha
         mockCompareCommits.mockResolvedValue({
@@ -350,6 +358,25 @@ describe('input-helper tests', () => {
         expect(mockCompareCommits).toHaveBeenCalledTimes(1)
       }
     )
+
+    it('verifies an SSH pin whose host matches the workflow server', async () => {
+      inputs['ssh-key'] = 'some ssh private key'
+      inputs['github-server-url'] = 'https://github.com:8443'
+      inputs.ref = mergeSha
+      mockCompareCommits.mockResolvedValue({
+        data: {
+          base_commit: {sha: workflowSha},
+          merge_base_commit: {sha: ancestorSha}
+        }
+      })
+
+      await expect(inputHelper.getInputs()).rejects.toThrow(
+        /Refusing to check out the requested commit/
+      )
+      expect(github.getOctokit).toHaveBeenCalledWith('checkout-token', {
+        baseUrl: 'https://api.github.com'
+      })
+    })
 
     it.each([
       ['a PR merge commit outside workflow history', workflowSha, ancestorSha],
