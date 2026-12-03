@@ -1,5 +1,6 @@
 import * as github from '@actions/github'
 import {fromPayload} from './ref-helper.js'
+import {getServerApiUrl, getServerUrl} from './url-helper.js'
 
 const PR_REF_PATTERN = /^refs\/pull\/[0-9]+\/(?:head|merge)$/
 
@@ -8,6 +9,7 @@ export interface IUnsafePrCheckoutInput {
   ref: string
   commit: string | undefined
   allowUnsafePrCheckout: boolean
+  githubServerUrl?: string
 }
 
 export async function assertSafePrCheckout(
@@ -76,7 +78,14 @@ export async function assertSafePrCheckout(
       if (
         input.qualifiedRepository.toLowerCase() ===
           `${owner}/${repo}`.toLowerCase() &&
-        !(await commitIsInWorkflowHistory(authToken, owner, repo, commit))
+        getServerUrl(input.githubServerUrl).origin === getServerUrl().origin &&
+        !(await commitIsInWorkflowHistory(
+          authToken,
+          owner,
+          repo,
+          commit,
+          input.githubServerUrl
+        ))
       ) {
         throw new Error(
           'Refusing to check out the requested commit for this fork pull request. ' +
@@ -101,7 +110,8 @@ async function commitIsInWorkflowHistory(
   authToken: string,
   owner: string,
   repo: string,
-  commit: string
+  commit: string,
+  githubServerUrl?: string
 ): Promise<boolean> {
   const workflowSha = github.context.sha?.toLowerCase() || ''
   if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(workflowSha)) {
@@ -116,7 +126,7 @@ async function commitIsInWorkflowHistory(
   try {
     // Compare immutable commits so the result does not depend on current PR metadata.
     const {data} = await github
-      .getOctokit(authToken)
+      .getOctokit(authToken, {baseUrl: getServerApiUrl(githubServerUrl)})
       .rest.repos.compareCommitsWithBasehead({
         owner,
         repo,

@@ -76,6 +76,7 @@ jest.unstable_mockModule('../src/workflow-context-helper.js', () => ({
 
 // Dynamic imports after mocking
 const core = await import('@actions/core')
+const github = await import('@actions/github')
 const inputHelper = await import('../src/input-helper.js')
 type IGitSourceSettings =
   import('../src/git-source-settings.js').IGitSourceSettings
@@ -271,11 +272,13 @@ describe('input-helper tests', () => {
   })
 
   describe('explicit checkout pins on a fork PR workflow_run', () => {
+    const originalServerUrl = process.env['GITHUB_SERVER_URL']
     const workflowSha = '1234567890123456789012345678901234567890'
     const ancestorSha = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
     const mergeSha = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
 
     beforeEach(() => {
+      process.env['GITHUB_SERVER_URL'] = 'https://github.com'
       inputs.token = 'checkout-token'
       mockGithubContext.eventName = 'workflow_run'
       mockGithubContext.payload = {
@@ -293,7 +296,60 @@ describe('input-helper tests', () => {
     afterEach(() => {
       mockGithubContext.eventName = ''
       mockGithubContext.payload = {}
+      if (originalServerUrl === undefined) {
+        delete process.env['GITHUB_SERVER_URL']
+      } else {
+        process.env['GITHUB_SERVER_URL'] = originalServerUrl
+      }
     })
+
+    it.each([
+      'https://other.example.com',
+      'http://github.com',
+      'https://github.com:8443'
+    ])(
+      'skips workflow history on another server origin: %s',
+      async serverUrl => {
+        inputs.ref = mergeSha
+        inputs['github-server-url'] = serverUrl
+
+        await expect(inputHelper.getInputs()).resolves.toMatchObject({
+          commit: mergeSha
+        })
+        expect(github.getOctokit).not.toHaveBeenCalled()
+        expect(mockCompareCommits).not.toHaveBeenCalled()
+      }
+    )
+
+    it.each([
+      [
+        'https://github.example.com',
+        'https://GITHUB.EXAMPLE.COM:443/',
+        'https://github.example.com/api/v3'
+      ],
+      ['https://org.ghe.com', 'https://org.ghe.com/', 'https://api.org.ghe.com']
+    ])(
+      'uses the checkout API URL for workflow history on %s',
+      async (workflowServer, checkoutServer, apiUrl) => {
+        process.env['GITHUB_SERVER_URL'] = workflowServer
+        inputs['github-server-url'] = checkoutServer
+        inputs.ref = ancestorSha
+        mockCompareCommits.mockResolvedValue({
+          data: {
+            base_commit: {sha: workflowSha},
+            merge_base_commit: {sha: ancestorSha}
+          }
+        })
+
+        await expect(inputHelper.getInputs()).resolves.toMatchObject({
+          commit: ancestorSha
+        })
+        expect(github.getOctokit).toHaveBeenCalledWith('checkout-token', {
+          baseUrl: apiUrl
+        })
+        expect(mockCompareCommits).toHaveBeenCalledTimes(1)
+      }
+    )
 
     it.each([
       ['a PR merge commit outside workflow history', workflowSha, ancestorSha],
