@@ -34,6 +34,12 @@ jest.unstable_mockModule('@actions/github', () => ({
 const {assertSafePrCheckout} =
   await import('../src/unsafe-pr-checkout-helper.js')
 
+function check(
+  input: Parameters<typeof assertSafePrCheckout>[0]
+): Promise<void> {
+  return assertSafePrCheckout(input, 'checkout-token')
+}
+
 const originalEventName = mockContext.eventName
 const originalPayload = mockContext.payload
 
@@ -94,191 +100,215 @@ describe('unsafe-pr-checkout-helper', () => {
     mockContext.payload = originalPayload
   })
 
-  it('allows pull_request events untouched', () => {
+  it('allows pull_request events untouched', async () => {
     setContext('pull_request', forkPullRequestTargetPayload())
-    expect(() =>
-      assertSafePrCheckout({
+    await expect(
+      check({
         qualifiedRepository: 'attacker/fork',
         ref: 'refs/pull/1/merge',
         commit: '',
         allowUnsafePrCheckout: false
       })
-    ).not.toThrow()
+    ).resolves.toBeUndefined()
   })
 
-  it('allows pull_request_target default checkout (base branch)', () => {
+  it('allows pull_request_target default checkout (base branch)', async () => {
     setContext('pull_request_target', forkPullRequestTargetPayload())
-    expect(() =>
-      assertSafePrCheckout({
+    await expect(
+      check({
         qualifiedRepository: BASE_QUALIFIED_REPO,
         ref: 'refs/heads/main',
         commit: SAFE_BASE_SHA,
         allowUnsafePrCheckout: false
       })
-    ).not.toThrow()
+    ).resolves.toBeUndefined()
   })
 
-  it('allows same-repo pull_request_target checkout of PR head', () => {
+  it('allows same-repo pull_request_target checkout of PR head', async () => {
     setContext('pull_request_target', sameRepoPullRequestTargetPayload())
-    expect(() =>
-      assertSafePrCheckout({
+    await expect(
+      check({
         qualifiedRepository: BASE_QUALIFIED_REPO,
         ref: '',
         commit: PR_HEAD_SHA,
         allowUnsafePrCheckout: false
       })
-    ).not.toThrow()
+    ).resolves.toBeUndefined()
   })
 
-  it('refuses pull_request_target fork PR head SHA checkout', () => {
+  it('refuses pull_request_target fork PR head SHA checkout', async () => {
     setContext('pull_request_target', forkPullRequestTargetPayload())
-    expect(() =>
-      assertSafePrCheckout({
+    await expect(
+      check({
         qualifiedRepository: BASE_QUALIFIED_REPO,
         ref: '',
         commit: PR_HEAD_SHA,
         allowUnsafePrCheckout: false
       })
-    ).toThrow(/Refusing to check out fork pull request code/)
+    ).rejects.toThrow(/Refusing to check out fork pull request code/)
   })
 
-  it('refuses pull_request_target fork PR merge_commit_sha checkout', () => {
+  it('refuses pull_request_target fork PR merge_commit_sha checkout', async () => {
     setContext('pull_request_target', forkPullRequestTargetPayload())
-    expect(() =>
-      assertSafePrCheckout({
+    await expect(
+      check({
         qualifiedRepository: BASE_QUALIFIED_REPO,
         ref: '',
         commit: PR_MERGE_SHA,
         allowUnsafePrCheckout: false
       })
-    ).toThrow(/allow-unsafe-pr-checkout/)
+    ).rejects.toThrow(/allow-unsafe-pr-checkout/)
   })
 
-  it('refuses pull_request_target fork PR ref pattern (head)', () => {
+  it('refuses pull_request_target fork PR ref pattern (head)', async () => {
     setContext('pull_request_target', forkPullRequestTargetPayload())
-    expect(() =>
-      assertSafePrCheckout({
+    await expect(
+      check({
         qualifiedRepository: BASE_QUALIFIED_REPO,
         ref: 'refs/pull/42/head',
         commit: '',
         allowUnsafePrCheckout: false
       })
-    ).toThrow()
+    ).rejects.toThrow()
   })
 
-  it('refuses pull_request_target fork PR ref pattern (merge)', () => {
+  it('refuses pull_request_target fork PR ref pattern (merge)', async () => {
     setContext('pull_request_target', forkPullRequestTargetPayload())
-    expect(() =>
-      assertSafePrCheckout({
+    await expect(
+      check({
         qualifiedRepository: BASE_QUALIFIED_REPO,
         ref: 'refs/pull/42/merge',
         commit: '',
         allowUnsafePrCheckout: false
       })
-    ).toThrow()
+    ).rejects.toThrow()
   })
 
-  it('refuses pull_request_target when repository points at the fork', () => {
+  it('refuses pull_request_target when repository points at the fork', async () => {
     setContext('pull_request_target', forkPullRequestTargetPayload())
-    expect(() =>
-      assertSafePrCheckout({
+    await expect(
+      check({
         qualifiedRepository: FORK_QUALIFIED_REPO,
         ref: 'refs/heads/main',
         commit: '',
         allowUnsafePrCheckout: false
       })
-    ).toThrow()
+    ).rejects.toThrow()
   })
 
-  it('allows pull_request_target checkout of an unrelated third-party repo', () => {
+  it('refuses pull_request_target when repository points at the fork with a .git suffix', async () => {
     setContext('pull_request_target', forkPullRequestTargetPayload())
-    expect(() =>
-      assertSafePrCheckout({
+    await expect(
+      check({
+        qualifiedRepository: `${FORK_QUALIFIED_REPO}.git`,
+        ref: 'refs/heads/main',
+        commit: '',
+        allowUnsafePrCheckout: false
+      })
+    ).rejects.toThrow()
+  })
+
+  it('strips only one .git suffix from the repository', async () => {
+    setContext('pull_request_target', forkPullRequestTargetPayload())
+    await expect(
+      check({
+        qualifiedRepository: `${FORK_QUALIFIED_REPO}.git.git`,
+        ref: 'refs/heads/main',
+        commit: '',
+        allowUnsafePrCheckout: false
+      })
+    ).resolves.toBeUndefined()
+  })
+
+  it('allows pull_request_target checkout of an unrelated third-party repo', async () => {
+    setContext('pull_request_target', forkPullRequestTargetPayload())
+    await expect(
+      check({
         qualifiedRepository: 'some-other/unrelated',
         ref: 'refs/heads/main',
         commit: '',
         allowUnsafePrCheckout: false
       })
-    ).not.toThrow()
+    ).resolves.toBeUndefined()
   })
 
-  it('refuses pull_request_target ignoring repository case differences', () => {
+  it('refuses pull_request_target ignoring repository case differences', async () => {
     setContext('pull_request_target', forkPullRequestTargetPayload())
-    expect(() =>
-      assertSafePrCheckout({
+    await expect(
+      check({
         qualifiedRepository: FORK_QUALIFIED_REPO.toUpperCase(),
         ref: '',
         commit: '',
         allowUnsafePrCheckout: false
       })
-    ).toThrow()
+    ).rejects.toThrow()
   })
 
-  it('refuses pull_request_target ignoring commit SHA case differences', () => {
+  it('refuses pull_request_target ignoring commit SHA case differences', async () => {
     setContext('pull_request_target', forkPullRequestTargetPayload())
-    expect(() =>
-      assertSafePrCheckout({
+    await expect(
+      check({
         qualifiedRepository: BASE_QUALIFIED_REPO,
         ref: '',
         commit: PR_HEAD_SHA.toUpperCase(),
         allowUnsafePrCheckout: false
       })
-    ).toThrow()
+    ).rejects.toThrow()
   })
 
-  it('allows pull_request_target fork PR checkout when opted in', () => {
+  it('allows pull_request_target fork PR checkout when opted in', async () => {
     setContext('pull_request_target', forkPullRequestTargetPayload())
-    expect(() =>
-      assertSafePrCheckout({
+    await expect(
+      check({
         qualifiedRepository: BASE_QUALIFIED_REPO,
         ref: 'refs/pull/42/merge',
         commit: '',
         allowUnsafePrCheckout: true
       })
-    ).not.toThrow()
+    ).resolves.toBeUndefined()
   })
 
-  it('refuses workflow_run fork PR head_commit.id checkout', () => {
+  it('refuses workflow_run fork PR head_commit.id checkout', async () => {
     setContext('workflow_run', forkWorkflowRunPayload())
-    expect(() =>
-      assertSafePrCheckout({
+    await expect(
+      check({
         qualifiedRepository: BASE_QUALIFIED_REPO,
         ref: '',
         commit: WORKFLOW_RUN_HEAD_COMMIT_SHA,
         allowUnsafePrCheckout: false
       })
-    ).toThrow()
+    ).rejects.toThrow(/Refusing to check out fork pull request code/)
   })
 
-  it('refuses workflow_run with pull_request_target underlying event', () => {
+  it('refuses workflow_run with pull_request_target underlying event', async () => {
     const payload = forkWorkflowRunPayload() as {
       workflow_run: {event: string}
     }
     payload.workflow_run.event = 'pull_request_target'
     setContext('workflow_run', payload)
-    expect(() =>
-      assertSafePrCheckout({
+    await expect(
+      check({
         qualifiedRepository: BASE_QUALIFIED_REPO,
         ref: '',
         commit: WORKFLOW_RUN_HEAD_COMMIT_SHA,
         allowUnsafePrCheckout: false
       })
-    ).toThrow()
+    ).rejects.toThrow(/Refusing to check out fork pull request code/)
   })
 
-  it('allows workflow_run same-repo PR (head_repository.id matches base)', () => {
+  it('allows workflow_run same-repo PR (head_repository.id matches base)', async () => {
     const payload = forkWorkflowRunPayload() as {
       workflow_run: {head_repository: {id: number}}
     }
     payload.workflow_run.head_repository.id = BASE_REPO_ID
     setContext('workflow_run', payload)
-    expect(() =>
-      assertSafePrCheckout({
+    await expect(
+      check({
         qualifiedRepository: BASE_QUALIFIED_REPO,
         ref: '',
         commit: WORKFLOW_RUN_HEAD_COMMIT_SHA,
         allowUnsafePrCheckout: false
       })
-    ).not.toThrow()
+    ).resolves.toBeUndefined()
   })
 })
