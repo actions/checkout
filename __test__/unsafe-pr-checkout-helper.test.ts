@@ -196,6 +196,30 @@ describe('unsafe-pr-checkout-helper', () => {
     ).rejects.toThrow()
   })
 
+  it('refuses pull_request_target when repository points at the fork with a .git suffix', async () => {
+    setContext('pull_request_target', forkPullRequestTargetPayload())
+    await expect(
+      check({
+        qualifiedRepository: `${FORK_QUALIFIED_REPO}.git`,
+        ref: 'refs/heads/main',
+        commit: '',
+        allowUnsafePrCheckout: false
+      })
+    ).rejects.toThrow()
+  })
+
+  it('strips only one .git suffix from the repository', async () => {
+    setContext('pull_request_target', forkPullRequestTargetPayload())
+    await expect(
+      check({
+        qualifiedRepository: `${FORK_QUALIFIED_REPO}.git.git`,
+        ref: 'refs/heads/main',
+        commit: '',
+        allowUnsafePrCheckout: false
+      })
+    ).resolves.toBeUndefined()
+  })
+
   it('allows pull_request_target checkout of an unrelated third-party repo', async () => {
     setContext('pull_request_target', forkPullRequestTargetPayload())
     await expect(

@@ -378,6 +378,24 @@ describe('input-helper tests', () => {
       })
     })
 
+    it('verifies a pin on the workflow repository with a .git suffix', async () => {
+      inputs.repository = 'some-owner/some-repo.git'
+      inputs.ref = mergeSha
+      mockCompareCommits.mockResolvedValue({
+        data: {
+          base_commit: {sha: workflowSha},
+          merge_base_commit: {sha: ancestorSha}
+        }
+      })
+
+      await expect(inputHelper.getInputs()).rejects.toThrow(
+        /Refusing to check out the requested commit/
+      )
+      expect(mockCompareCommits).toHaveBeenCalledWith(
+        expect.objectContaining({owner: 'some-owner', repo: 'some-repo'})
+      )
+    })
+
     it.each([
       ['a PR merge commit outside workflow history', workflowSha, ancestorSha],
       ['a comparison against an unexpected base', ancestorSha, mergeSha]

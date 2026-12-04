@@ -62,9 +62,10 @@ export async function assertSafePrCheckout(
 
   // (B) We cannot check for all fork PR refs so check to see
   // if the resolved input points to the fork PR sha we have in the payload
+  const repository = repositoryIdentity(input.qualifiedRepository)
   const repositoryMatchesPrHead =
     typeof prHeadRepoFullName === 'string' &&
-    input.qualifiedRepository.toLowerCase() === prHeadRepoFullName.toLowerCase()
+    repository === prHeadRepoFullName.toLowerCase()
   const refMatchesPullPattern = PR_REF_PATTERN.test(input.ref)
   const commit = input.commit?.toLowerCase()
   const commitMatchesPrHeadSha = !!commit && prShas.includes(commit)
@@ -77,8 +78,7 @@ export async function assertSafePrCheckout(
     if (eventName === 'workflow_run' && !input.ref && commit) {
       const {owner, repo} = github.context.repo
       if (
-        input.qualifiedRepository.toLowerCase() ===
-          `${owner}/${repo}`.toLowerCase() &&
+        repository === `${owner}/${repo}`.toLowerCase() &&
         fetchesFromWorkflowServer(input) &&
         !(await commitIsInWorkflowHistory(authToken, owner, repo, commit))
       ) {
@@ -99,6 +99,12 @@ export async function assertSafePrCheckout(
       `at https://gh.io/securely-using-pull_request_target and set 'allow-unsafe-pr-checkout: true' ` +
       `on the actions/checkout step.`
   )
+}
+
+// Git transports resolve 'owner/repo.git' to 'owner/repo', so compare
+// repositories without one terminal '.git' suffix.
+function repositoryIdentity(qualifiedRepository: string): string {
+  return qualifiedRepository.replace(/\.git$/, '').toLowerCase()
 }
 
 // SSH fetch URLs keep only the hostname, so the scheme and port cannot
