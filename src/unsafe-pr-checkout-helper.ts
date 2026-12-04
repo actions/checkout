@@ -59,9 +59,10 @@ export function assertSafePrCheckout(
 
   // (B) We cannot check for all fork PR refs so check to see
   // if the resolved input points to the fork PR sha we have in the payload
+  const repository = repositoryIdentity(input.qualifiedRepository)
   const repositoryMatchesPrHead =
     typeof prHeadRepoFullName === 'string' &&
-    input.qualifiedRepository.toLowerCase() === prHeadRepoFullName.toLowerCase()
+    repository === prHeadRepoFullName.toLowerCase()
   const refMatchesPullPattern = PR_REF_PATTERN.test(input.ref)
   const commit = input.commit && input.commit.toLowerCase()
   const commitMatchesPrHeadSha = !!commit && prShas.includes(commit)
@@ -75,7 +76,7 @@ export function assertSafePrCheckout(
       eventName === 'workflow_run' &&
       !input.ref &&
       commit &&
-      input.qualifiedRepository.toLowerCase() ===
+      repository ===
         `${github.context.repo.owner}/${github.context.repo.repo}`.toLowerCase()
     ) {
       return commitIsInWorkflowHistory(authToken, commit).then(isInHistory => {
@@ -98,6 +99,12 @@ export function assertSafePrCheckout(
       `at https://gh.io/securely-using-pull_request_target and set 'allow-unsafe-pr-checkout: true' ` +
       `on the actions/checkout step.`
   )
+}
+
+// Git transports resolve 'owner/repo.git' to 'owner/repo', so compare
+// repositories without one terminal '.git' suffix.
+function repositoryIdentity(qualifiedRepository: string): string {
+  return qualifiedRepository.replace(/\.git$/, '').toLowerCase()
 }
 
 async function commitIsInWorkflowHistory(
