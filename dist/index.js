@@ -13349,12 +13349,21 @@ var __importStar = (this && this.__importStar) || function (mod) {
     __setModuleDefault(result, mod);
     return result;
 };
+var __awaiter = (this && this.__awaiter) || function (thisArg, _arguments, P, generator) {
+    function adopt(value) { return value instanceof P ? value : new P(function (resolve) { resolve(value); }); }
+    return new (P || (P = Promise))(function (resolve, reject) {
+        function fulfilled(value) { try { step(generator.next(value)); } catch (e) { reject(e); } }
+        function rejected(value) { try { step(generator["throw"](value)); } catch (e) { reject(e); } }
+        function step(result) { result.done ? resolve(result.value) : adopt(result.value).then(fulfilled, rejected); }
+        step((generator = generator.apply(thisArg, _arguments || [])).next());
+    });
+};
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.assertSafePrCheckout = void 0;
 const github = __importStar(__webpack_require__(469));
 const ref_helper_1 = __webpack_require__(227);
 const PR_REF_PATTERN = /^refs\/pull\/[0-9]+\/(?:head|merge)$/;
-function assertSafePrCheckout(input) {
+function assertSafePrCheckout(input, authToken) {
     if (input.allowUnsafePrCheckout) {
         return;
     }
@@ -13395,13 +13404,27 @@ function assertSafePrCheckout(input) {
     }
     // (B) We cannot check for all fork PR refs so check to see
     // if the resolved input points to the fork PR sha we have in the payload
+    const repository = repositoryIdentity(input.qualifiedRepository);
     const repositoryMatchesPrHead = typeof prHeadRepoFullName === 'string' &&
-        input.qualifiedRepository.toLowerCase() === prHeadRepoFullName.toLowerCase();
+        repository === prHeadRepoFullName.toLowerCase();
     const refMatchesPullPattern = PR_REF_PATTERN.test(input.ref);
-    const commitMatchesPrHeadSha = !!input.commit && prShas.includes(input.commit.toLowerCase());
+    const commit = input.commit && input.commit.toLowerCase();
+    const commitMatchesPrHeadSha = !!commit && prShas.includes(commit);
     if (!repositoryMatchesPrHead &&
         !refMatchesPullPattern &&
         !commitMatchesPrHeadSha) {
+        if (eventName === 'workflow_run' &&
+            !input.ref &&
+            commit &&
+            repository ===
+                `${github.context.repo.owner}/${github.context.repo.repo}`.toLowerCase()) {
+            return commitIsInWorkflowHistory(authToken, commit).then(isInHistory => {
+                if (!isInHistory) {
+                    throw new Error('Refusing to check out the requested commit for this fork pull request. ' +
+                        'The commit is not verified to be in the workflow commit history. Use a trusted branch ref.');
+                }
+            });
+        }
         return;
     }
     throw new Error(`Refusing to check out fork pull request code from a '${eventName}' workflow. ` +
@@ -13412,6 +13435,37 @@ function assertSafePrCheckout(input) {
         `on the actions/checkout step.`);
 }
 exports.assertSafePrCheckout = assertSafePrCheckout;
+// Git transports resolve 'owner/repo.git' to 'owner/repo', so compare
+// repositories without one terminal '.git' suffix.
+function repositoryIdentity(qualifiedRepository) {
+    return qualifiedRepository.replace(/\.git$/, '').toLowerCase();
+}
+function commitIsInWorkflowHistory(authToken, commit) {
+    return __awaiter(this, void 0, void 0, function* () {
+        const workflowSha = github.context.sha.toLowerCase();
+        if (!/^[0-9a-f]{40}$/.test(workflowSha)) {
+            throw new Error('Unable to verify the requested commit: the workflow commit SHA is missing or invalid.');
+        }
+        if (commit === workflowSha) {
+            return true;
+        }
+        const { owner, repo } = github.context.repo;
+        try {
+            const { data } = yield new github.GitHub(authToken).repos.compareCommits({
+                owner,
+                repo,
+                base: workflowSha,
+                head: commit
+            });
+            return (data.base_commit.sha === workflowSha &&
+                data.merge_base_commit.sha === commit);
+        }
+        catch (error) {
+            throw new Error('Unable to verify the requested commit against the workflow commit history. ' +
+                'Check that the checkout token has contents: read, or use a trusted branch ref.');
+        }
+    });
+}
 function pushIfSha(target, value) {
     if (typeof value === 'string' && value.length > 0) {
         target.push(value.toLowerCase());
@@ -18591,12 +18645,12 @@ function getInputs() {
         // repository or ref.
         const isDefaultCheckout = isWorkflowRepository && !core.getInput('ref');
         if (!isDefaultCheckout) {
-            unsafePrCheckoutHelper.assertSafePrCheckout({
+            yield unsafePrCheckoutHelper.assertSafePrCheckout({
                 qualifiedRepository,
                 ref: result.ref,
                 commit: result.commit,
                 allowUnsafePrCheckout: result.allowUnsafePrCheckout
-            });
+            }, result.authToken);
         }
         return result;
     });

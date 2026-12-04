@@ -14,6 +14,8 @@ When Git 2.18 or higher is not in your PATH, falls back to the REST API to downl
 
 # What's new
 
+- Verifies explicit SHA pins in fork pull request `workflow_run` workflows against trusted workflow history
+  - The checkout token requires `contents: read`
 - Improved performance
   - Fetches only a single commit by default
 - Script authenticated git commands
