@@ -191,12 +191,17 @@ export async function getInputs(): Promise<IGitSourceSettings> {
   // repository or ref.
   const isDefaultCheckout = isWorkflowRepository && !core.getInput('ref')
   if (!isDefaultCheckout) {
-    unsafePrCheckoutHelper.assertSafePrCheckout({
-      qualifiedRepository,
-      ref: result.ref,
-      commit: result.commit,
-      allowUnsafePrCheckout: result.allowUnsafePrCheckout
-    })
+    await unsafePrCheckoutHelper.assertSafePrCheckout(
+      {
+        qualifiedRepository,
+        ref: result.ref,
+        commit: result.commit,
+        allowUnsafePrCheckout: result.allowUnsafePrCheckout,
+        githubServerUrl: result.githubServerUrl,
+        usesSsh: !!result.sshKey
+      },
+      result.authToken
+    )
   }
 
   return result
