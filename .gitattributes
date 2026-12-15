@@ -1,1 +1,21 @@
 .licenses/** -diff linguist-generated=true
+
+# Exclude files not needed at runtime from `git archive` tarballs
+/.github export-ignore
+/__test__ export-ignore
+/adrs export-ignore
+/images export-ignore
+/src export-ignore
+/.gitattributes export-ignore
+/.gitignore export-ignore
+/.licensed.yml export-ignore
+/.prettierignore export-ignore
+/.prettierrc.json export-ignore
+/CHANGELOG.md export-ignore
+/CODEOWNERS export-ignore
+/CONTRIBUTING.md export-ignore
+/eslint.config.mjs export-ignore
+/jest.config.ts export-ignore
+/package-lock.json export-ignore
+/package.json export-ignore
+/tsconfig.json export-ignore
