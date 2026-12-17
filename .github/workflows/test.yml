@@ -18,7 +18,7 @@ jobs:
     steps:
       - uses: actions/setup-node@v6
         with:
-          node-version: 24.x
+          node-version: 26.x
       - uses: actions/checkout@v7
       - run: npm ci
       - run: npm run build
