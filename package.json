@@ -51,5 +51,8 @@
     "prettier": "^3.3.3",
     "ts-jest": "^29.2.5",
     "typescript": "^5.5.4"
+  },
+  "overrides": {
+    "undici": "^6.29.2"
   }
 }
