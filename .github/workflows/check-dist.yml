@@ -24,10 +24,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Set Node.js 24.x
+      - name: Set Node.js 26.15.1
         uses: actions/setup-node@v6
         with:
-          node-version: 24.x
+          node-version: 26.15.1
 
       - name: Install dependencies
         run: npm ci

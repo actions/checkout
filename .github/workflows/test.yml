@@ -14,11 +14,15 @@ on:
 
 jobs:
   build:
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: ['24.x', '26.15.1']
     runs-on: ubuntu-latest
     steps:
       - uses: actions/setup-node@v6
         with:
-          node-version: 24.x
+          node-version: ${{ matrix.node-version }}
       - uses: actions/checkout@v7
       - run: npm ci
       - run: npm run build
