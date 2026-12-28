@@ -413,47 +413,34 @@ describe('repository initialization object format', () => {
     jest.clearAllMocks()
   })
 
-  it('initializes SHA-256 repositories with the matching object format', async () => {
-    mockExec.mockImplementation((path: any, args: any, options: any) => {
-      if (args.includes('version')) {
-        options.listeners.stdout(Buffer.from('git version 2.50.1'))
-      }
+  it.each([
+    ['2.50.1', 'sha256', ['--object-format=sha256']],
+    ['2.50.1', 'sha1', ['--object-format=sha1']],
+    ['2.27.0', 'sha1', ['--object-format=sha1']],
+    ['2.26.0', 'sha1', []],
+    ['2.50.1', '', []]
+  ])(
+    'on Git %s initializes the "%s" object format',
+    async (version, format, flags) => {
+      mockExec.mockImplementation((_path: any, args: any, options: any) => {
+        if (args.includes('version')) {
+          options.listeners.stdout(Buffer.from(`git version ${version}`))
+        }
 
-      return 0
-    })
-    // exec.exec is already mockExec
+        return 0
+      })
 
-    git = await commandManager.createCommandManager('test', false, false)
+      git = await commandManager.createCommandManager('test', false, false)
 
-    await git.init('sha256')
+      await git.init(format)
 
-    expect(mockExec).toHaveBeenCalledWith(
-      expect.any(String),
-      ['init', '--object-format=sha256', 'test'],
-      expect.any(Object)
-    )
-  })
-
-  it('initializes SHA-1 repositories with existing default arguments', async () => {
-    mockExec.mockImplementation((path: any, args: any, options: any) => {
-      if (args.includes('version')) {
-        options.listeners.stdout(Buffer.from('git version 2.50.1'))
-      }
-
-      return 0
-    })
-    // exec.exec is already mockExec
-
-    git = await commandManager.createCommandManager('test', false, false)
-
-    await git.init('sha1')
-
-    expect(mockExec).toHaveBeenCalledWith(
-      expect.any(String),
-      ['init', 'test'],
-      expect.any(Object)
-    )
-  })
+      expect(mockExec).toHaveBeenCalledWith(
+        expect.any(String),
+        ['init', ...flags, 'test'],
+        expect.any(Object)
+      )
+    }
+  )
 })
 
 describe('git user-agent with orchestration ID', () => {

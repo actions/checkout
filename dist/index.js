@@ -35597,6 +35597,7 @@ class GitVersion {
 // sparse-checkout not [well-]supported before 2.28 (see https://github.com/actions/checkout/issues/1386)
 const MinimumGitVersion = new GitVersion('2.18');
 const MinimumGitSparseCheckoutVersion = new GitVersion('2.28');
+const MinimumGitObjectFormatVersion = new GitVersion('2.27');
 async function createCommandManager(workingDirectory, lfs, doSparseCheckout) {
     return await GitCommandManager.createCommandManager(workingDirectory, lfs, doSparseCheckout);
 }
@@ -35807,6 +35808,10 @@ class GitCommandManager {
         const args = ['init'];
         if (objectFormat === 'sha256') {
             args.push('--object-format=sha256');
+        }
+        else if (objectFormat === 'sha1' &&
+            this.gitVersion.checkMinimum(MinimumGitObjectFormatVersion)) {
+            args.push('--object-format=sha1');
         }
         args.push(this.workingDirectory);
         await this.execGit(args);
