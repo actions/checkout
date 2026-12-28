@@ -2,6 +2,7 @@ import * as core from '@actions/core'
 import * as exec from '@actions/exec'
 import * as fs from 'fs'
 import * as fshelper from './fs-helper.js'
+import * as gitProblemMatcher from './git-problem-matcher.js'
 import * as io from '@actions/io'
 import * as path from 'path'
 import * as refHelper from './ref-helper.js'
@@ -311,9 +312,19 @@ class GitCommandManager {
       args.push(arg)
     }
 
-    const that = this
-    await retryHelper.execute(async () => {
-      await that.execGit(args)
+    await retryHelper.execute(async isLastAttempt => {
+      if (isLastAttempt) {
+        await this.execGit(args)
+        return
+      }
+
+      // Keep retry diagnostics in the log without marking a recovered fetch as a failure.
+      gitProblemMatcher.unregister()
+      try {
+        await this.execGit(args)
+      } finally {
+        gitProblemMatcher.register()
+      }
     })
   }
 

@@ -22,12 +22,12 @@ export class RetryHelper {
     }
   }
 
-  async execute<T>(action: () => Promise<T>): Promise<T> {
+  async execute<T>(action: (isLastAttempt: boolean) => Promise<T>): Promise<T> {
     let attempt = 1
     while (attempt < this.maxAttempts) {
       // Try
       try {
-        return await action()
+        return await action(false)
       } catch (err) {
         core.info((err as any)?.message)
       }
@@ -40,7 +40,7 @@ export class RetryHelper {
     }
 
     // Last attempt
-    return await action()
+    return await action(true)
   }
 
   private getSleepAmount(): number {
@@ -55,7 +55,9 @@ export class RetryHelper {
   }
 }
 
-export async function execute<T>(action: () => Promise<T>): Promise<T> {
+export async function execute<T>(
+  action: (isLastAttempt: boolean) => Promise<T>
+): Promise<T> {
   const retryHelper = new RetryHelper()
   return await retryHelper.execute(action)
 }

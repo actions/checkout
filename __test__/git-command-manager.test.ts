@@ -133,6 +133,62 @@ describe('Test fetchDepth and fetchTags options', () => {
     jest.clearAllMocks()
   })
 
+  it.each([
+    {failedAttempts: 1, expectedAnnotations: []},
+    {failedAttempts: 3, expectedAnnotations: ['error: attempt 3']}
+  ])(
+    'annotates fetch errors only after retries are exhausted ($failedAttempts failed attempts)',
+    async ({failedAttempts, expectedAnnotations}) => {
+      let matching = true
+      let attempts = 0
+      const annotations: string[] = []
+      const output = jest
+        .spyOn(process.stdout, 'write')
+        .mockImplementation(chunk => {
+          const line = chunk.toString()
+          if (line.startsWith('::add-matcher::')) {
+            matching = true
+          } else if (line.startsWith('::remove-matcher owner=checkout-git::')) {
+            matching = false
+          }
+          return true
+        })
+
+      mockExec.mockImplementation((_file: any, args: any, options: any) => {
+        if (args[0] === 'version') {
+          options.listeners.stdout(Buffer.from('git version 2.50.1'))
+        } else if (args.includes('fetch') && ++attempts <= failedAttempts) {
+          if (matching) {
+            annotations.push(`error: attempt ${attempts}`)
+          }
+          throw new Error('Git fetch exited with code 128')
+        }
+        return 0
+      })
+
+      jest.useFakeTimers()
+      try {
+        const manager = await commandManager.createCommandManager(
+          'test',
+          false,
+          false
+        )
+        const result = manager.fetch(['refs/heads/main'], {fetchDepth: 1})
+        const outcome =
+          failedAttempts === 3
+            ? expect(result).rejects.toThrow('Git fetch exited with code 128')
+            : expect(result).resolves.toBeUndefined()
+        await jest.runAllTimersAsync()
+        await outcome
+        expect(annotations).toEqual(expectedAnnotations)
+        expect(matching).toBe(true)
+      } finally {
+        jest.useRealTimers()
+        output.mockRestore()
+      }
+    }
+  )
+
   it('should call execGit with the correct arguments when fetchDepth is 0', async () => {
     // exec.exec is already mockExec
     const workingDirectory = 'test'
