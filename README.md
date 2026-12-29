@@ -193,6 +193,7 @@ Please refer to the [release page](https://github.com/actions/checkout/releases/
   - [Fetch only the root files and `.github` and `src` folder](#fetch-only-the-root-files-and-github-and-src-folder)
   - [Fetch only a single file](#fetch-only-a-single-file)
   - [Fetch all history for all tags and branches](#fetch-all-history-for-all-tags-and-branches)
+  - [Fetch all history with a partial clone](#fetch-all-history-with-a-partial-clone)
   - [Checkout a different branch](#checkout-a-different-branch)
   - [Checkout HEAD^](#checkout-head)
   - [Checkout multiple repos (side by side)](#checkout-multiple-repos-side-by-side)
@@ -240,6 +241,19 @@ Please refer to the [release page](https://github.com/actions/checkout/releases/
   with:
     fetch-depth: 0
 ```
+
+## Fetch all history with a partial clone
+
+If your workflow needs the full commit history but only the files at the checked-out revision, use a blobless partial clone:
+
+```yaml
+- uses: actions/checkout@v7
+  with:
+    fetch-depth: 0
+    filter: 'blob:none'
+```
+
+Git fetches the file contents needed for checkout. Commands that read older file contents, such as `git show HEAD^:README.md`, may need network access to fetch them later.
 
 ## Checkout a different branch
 
