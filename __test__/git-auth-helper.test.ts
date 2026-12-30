@@ -141,6 +141,20 @@ describe('git-auth-helper tests', () => {
     await testAuthHeader(configureAuth_configuresAuthHeader)
   })
 
+  it('configureAuth fresh repository skips auth removal', async () => {
+    await setup('configureAuth fresh repository skips auth removal')
+    const authHelper = gitAuthHelper.createAuthHelper(git, settings)
+    await authHelper.configureAuth(true)
+    // removeAuth is the only caller of submoduleForeach here
+    expect(git.submoduleForeach).not.toHaveBeenCalled()
+    const localConfigContent = (
+      await fs.promises.readFile(localGitConfigPath)
+    ).toString()
+    expect(
+      localConfigContent.indexOf('includeIf.gitdir:')
+    ).toBeGreaterThanOrEqual(0)
+  })
+
   const configureAuth_AcceptsGitHubServerUrl =
     'inject https://my-ghes-server.com as github server url'
   it(configureAuth_AcceptsGitHubServerUrl, async () => {
