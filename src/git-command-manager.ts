@@ -2,6 +2,7 @@ import * as core from '@actions/core'
 import * as exec from '@actions/exec'
 import * as fs from 'fs'
 import * as fshelper from './fs-helper.js'
+import * as gitProblemMatcher from './git-problem-matcher.js'
 import * as io from '@actions/io'
 import * as path from 'path'
 import * as refHelper from './ref-helper.js'
@@ -311,34 +312,25 @@ class GitCommandManager {
       args.push(arg)
     }
 
-    const that = this
-    await retryHelper.execute(async () => {
-      await that.execGit(args)
-    })
+    await this.execGitWithRetry(args)
   }
 
   async getDefaultBranch(repositoryUrl: string): Promise<string> {
-    let output: GitOutput | undefined
-    await retryHelper.execute(async () => {
-      output = await this.execGit([
-        'ls-remote',
-        '--quiet',
-        '--exit-code',
-        '--symref',
-        repositoryUrl,
-        'HEAD'
-      ])
-    })
+    const output = await this.execGitWithRetry([
+      'ls-remote',
+      '--quiet',
+      '--exit-code',
+      '--symref',
+      repositoryUrl,
+      'HEAD'
+    ])
 
-    if (output) {
-      // Satisfy compiler, will always be set
-      for (let line of output.stdout.trim().split('\n')) {
-        line = line.trim()
-        if (line.startsWith('ref:') || line.endsWith('HEAD')) {
-          return line
-            .substr('ref:'.length, line.length - 'ref:'.length - 'HEAD'.length)
-            .trim()
-        }
+    for (let line of output.stdout.trim().split('\n')) {
+      line = line.trim()
+      if (line.startsWith('ref:') || line.endsWith('HEAD')) {
+        return line
+          .substr('ref:'.length, line.length - 'ref:'.length - 'HEAD'.length)
+          .trim()
       }
     }
 
@@ -384,12 +376,7 @@ class GitCommandManager {
   }
 
   async lfsFetch(ref: string): Promise<void> {
-    const args = ['lfs', 'fetch', 'origin', ref]
-
-    const that = this
-    await retryHelper.execute(async () => {
-      await that.execGit(args)
-    })
+    await this.execGitWithRetry(['lfs', 'fetch', 'origin', ref])
   }
 
   async lfsInstall(): Promise<void> {
@@ -613,6 +600,22 @@ class GitCommandManager {
       doSparseCheckout
     )
     return result
+  }
+
+  private async execGitWithRetry(args: string[]): Promise<GitOutput> {
+    return await retryHelper.execute(async isLastAttempt => {
+      if (isLastAttempt) {
+        return await this.execGit(args)
+      }
+
+      // Keep Git diagnostics in the log without annotating an attempt we can retry.
+      gitProblemMatcher.unregister()
+      try {
+        return await this.execGit(args)
+      } finally {
+        gitProblemMatcher.register()
+      }
+    })
   }
 
   private async execGit(

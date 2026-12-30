@@ -34835,6 +34835,20 @@ function getIDToken(aud) {
  */
 
 //# sourceMappingURL=core.js.map
+;// CONCATENATED MODULE: external "url"
+const external_url_namespaceObject = __WEBPACK_EXTERNAL_createRequire(import.meta.url)("url");
+;// CONCATENATED MODULE: ./src/git-problem-matcher.ts
+
+
+
+const matcherPath = external_path_namespaceObject.join(external_path_namespaceObject.dirname((0,external_url_namespaceObject.fileURLToPath)(import.meta.url)), 'problem-matcher.json');
+function register() {
+    info(`::add-matcher::${matcherPath}`);
+}
+function unregister() {
+    info('::remove-matcher owner=checkout-git::');
+}
+
 ;// CONCATENATED MODULE: ./src/fs-helper.ts
 
 function directoryExistsSync(path, required) {
@@ -34956,8 +34970,6 @@ if (!IsPost) {
     saveState('isPost', 'true');
 }
 
-;// CONCATENATED MODULE: external "url"
-const external_url_namespaceObject = __WEBPACK_EXTERNAL_createRequire(import.meta.url)("url");
 ;// CONCATENATED MODULE: ./src/url-helper.ts
 
 
@@ -35485,7 +35497,7 @@ class retry_helper_RetryHelper {
         while (attempt < this.maxAttempts) {
             // Try
             try {
-                return await action();
+                return await action(false);
             }
             catch (err) {
                 info(err?.message);
@@ -35497,7 +35509,7 @@ class retry_helper_RetryHelper {
             attempt++;
         }
         // Last attempt
-        return await action();
+        return await action(true);
     }
     getSleepAmount() {
         return (Math.floor(Math.random() * (this.maxSeconds - this.minSeconds + 1)) +
@@ -35583,6 +35595,7 @@ class GitVersion {
 }
 
 ;// CONCATENATED MODULE: ./src/git-command-manager.ts
+
 
 
 
@@ -35762,32 +35775,23 @@ class GitCommandManager {
         for (const arg of refSpec) {
             args.push(arg);
         }
-        const that = this;
-        await execute(async () => {
-            await that.execGit(args);
-        });
+        await this.execGitWithRetry(args);
     }
     async getDefaultBranch(repositoryUrl) {
-        let output;
-        await execute(async () => {
-            output = await this.execGit([
-                'ls-remote',
-                '--quiet',
-                '--exit-code',
-                '--symref',
-                repositoryUrl,
-                'HEAD'
-            ]);
-        });
-        if (output) {
-            // Satisfy compiler, will always be set
-            for (let line of output.stdout.trim().split('\n')) {
-                line = line.trim();
-                if (line.startsWith('ref:') || line.endsWith('HEAD')) {
-                    return line
-                        .substr('ref:'.length, line.length - 'ref:'.length - 'HEAD'.length)
-                        .trim();
-                }
+        const output = await this.execGitWithRetry([
+            'ls-remote',
+            '--quiet',
+            '--exit-code',
+            '--symref',
+            repositoryUrl,
+            'HEAD'
+        ]);
+        for (let line of output.stdout.trim().split('\n')) {
+            line = line.trim();
+            if (line.startsWith('ref:') || line.endsWith('HEAD')) {
+                return line
+                    .substr('ref:'.length, line.length - 'ref:'.length - 'HEAD'.length)
+                    .trim();
             }
         }
         throw new Error('Unexpected output when retrieving default branch');
@@ -35817,11 +35821,7 @@ class GitCommandManager {
         return !output.stdout.trim().startsWith('refs/heads/');
     }
     async lfsFetch(ref) {
-        const args = ['lfs', 'fetch', 'origin', ref];
-        const that = this;
-        await execute(async () => {
-            await that.execGit(args);
-        });
+        await this.execGitWithRetry(['lfs', 'fetch', 'origin', ref]);
     }
     async lfsInstall() {
         await this.execGit(['lfs', 'install', '--local']);
@@ -35979,6 +35979,21 @@ class GitCommandManager {
         const result = new GitCommandManager();
         await result.initializeCommandManager(workingDirectory, lfs, doSparseCheckout);
         return result;
+    }
+    async execGitWithRetry(args) {
+        return await execute(async (isLastAttempt) => {
+            if (isLastAttempt) {
+                return await this.execGit(args);
+            }
+            // Keep Git diagnostics in the log without annotating an attempt we can retry.
+            unregister();
+            try {
+                return await this.execGit(args);
+            }
+            finally {
+                register();
+            }
+        });
     }
     async execGit(args, allowAllExitCodes = false, silent = false, customListeners = {}) {
         directoryExistsSync(this.workingDirectory, true);
@@ -36316,7 +36331,7 @@ function getUserAgent() {
 ;// CONCATENATED MODULE: ./node_modules/before-after-hook/lib/register.js
 // @ts-check
 
-function register(state, name, method, options) {
+function register_register(state, name, method, options) {
   if (typeof method !== "function") {
     throw new Error("method for before hook must be a function");
   }
@@ -36327,7 +36342,7 @@ function register(state, name, method, options) {
 
   if (Array.isArray(name)) {
     return name.reverse().reduce((callback, name) => {
-      return register.bind(null, state, name, callback, options);
+      return register_register.bind(null, state, name, callback, options);
     }, method)();
   }
 
@@ -36440,7 +36455,7 @@ function Singular() {
   const singularHookState = {
     registry: {},
   };
-  const singularHook = register.bind(null, singularHookState, singularHookName);
+  const singularHook = register_register.bind(null, singularHookState, singularHookName);
   bindApi(singularHook, singularHookState, singularHookName);
   return singularHook;
 }
@@ -36450,7 +36465,7 @@ function Collection() {
     registry: {},
   };
 
-  const hook = register.bind(null, state);
+  const hook = register_register.bind(null, state);
   bindApi(hook, state);
 
   return hook;
@@ -42229,21 +42244,17 @@ async function getInputs() {
 
 
 
-
-const main_dirname = external_path_namespaceObject.dirname((0,external_url_namespaceObject.fileURLToPath)(import.meta.url));
 async function run() {
     try {
         const sourceSettings = await getInputs();
         try {
-            // Register problem matcher
-            info(`::add-matcher::${external_path_namespaceObject.join(main_dirname, 'problem-matcher.json')}`);
+            register();
             // Get sources
             await getSource(sourceSettings);
             setOutput('ref', sourceSettings.ref);
         }
         finally {
-            // Unregister problem matcher
-            info('::remove-matcher owner=checkout-git::');
+            unregister();
         }
     }
     catch (error) {
