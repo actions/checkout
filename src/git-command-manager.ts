@@ -51,6 +51,7 @@ export interface IGitCommandManager {
   remoteAdd(remoteName: string, remoteUrl: string): Promise<void>
   removeEnvironmentVariable(name: string): void
   revParse(ref: string): Promise<string>
+  tryRevParse(ref: string): Promise<string>
   setEnvironmentVariable(name: string, value: string): void
   shaExists(sha: string): Promise<boolean>
   submoduleForeach(command: string, recursive: boolean): Promise<string>
@@ -420,6 +421,16 @@ class GitCommandManager {
   async revParse(ref: string): Promise<string> {
     const output = await this.execGit(['rev-parse', ref])
     return output.stdout.trim()
+  }
+
+  // Like revParse, but resolves the ref to its commit and returns ''
+  // instead of throwing when the ref does not exist.
+  async tryRevParse(ref: string): Promise<string> {
+    const output = await this.execGit(
+      ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`],
+      true
+    )
+    return output.exitCode === 0 ? output.stdout.trim() : ''
   }
 
   setEnvironmentVariable(name: string, value: string): void {

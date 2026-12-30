@@ -262,6 +262,25 @@ describe('ref-helper tests', () => {
     )
   })
 
+  it('testRef branch matches with a single rev-parse', async () => {
+    git.tryRevParse = jest.fn(async () => commit)
+    expect(await refHelper.testRef(git, 'refs/heads/main', commit)).toBe(true)
+    expect(git.tryRevParse).toHaveBeenCalledWith('refs/remotes/origin/main')
+  })
+
+  it('testRef branch missing or moved', async () => {
+    git.tryRevParse = jest.fn(async () => '')
+    expect(await refHelper.testRef(git, 'refs/heads/main', commit)).toBe(false)
+    git.tryRevParse = jest.fn(async () => 'f'.repeat(40))
+    expect(await refHelper.testRef(git, 'refs/heads/main', commit)).toBe(false)
+  })
+
+  it('testRef tag dereferences to commit', async () => {
+    git.tryRevParse = jest.fn(async () => commit)
+    expect(await refHelper.testRef(git, 'refs/tags/v1', commit)).toBe(true)
+    expect(git.tryRevParse).toHaveBeenCalledWith('refs/tags/v1')
+  })
+
   describe('checkCommitInfo', () => {
     const repositoryOwner = 'some-owner'
     const repositoryName = 'some-repo'

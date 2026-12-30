@@ -177,10 +177,7 @@ export async function testRef(
   // refs/heads/
   if (upperRef.startsWith('REFS/HEADS/')) {
     const branch = ref.substring('refs/heads/'.length)
-    return (
-      (await git.branchExists(true, `origin/${branch}`)) &&
-      commit === (await git.revParse(`refs/remotes/origin/${branch}`))
-    )
+    return commit === (await git.tryRevParse(`refs/remotes/origin/${branch}`))
   }
   // refs/pull/
   else if (upperRef.startsWith('REFS/PULL/')) {
@@ -189,12 +186,9 @@ export async function testRef(
   }
   // refs/tags/
   else if (upperRef.startsWith('REFS/TAGS/')) {
-    const tagName = ref.substring('refs/tags/'.length)
-    // Use ^{commit} to dereference annotated tags to their underlying commit
-    return (
-      (await git.tagExists(tagName)) &&
-      commit === (await git.revParse(`${ref}^{commit}`))
-    )
+    // tryRevParse dereferences annotated tags to their underlying commit
+    // and returns '' when the tag does not exist.
+    return commit === (await git.tryRevParse(ref))
   }
   // Unexpected
   else {
