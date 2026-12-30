@@ -34867,7 +34867,7 @@ function existsSync(path) {
         throw new Error("Arg 'path' must not be empty");
     }
     try {
-        fs.statSync(path);
+        external_fs_namespaceObject.statSync(path);
     }
     catch (error) {
         if (error?.code === 'ENOENT') {
@@ -35068,9 +35068,13 @@ class GitAuthHelper {
             this.insteadOfValues.push(`org-${this.settings.workflowOrganizationId}@github.com:`);
         }
     }
-    async configureAuth() {
-        // Remove possible previous values
-        await this.removeAuth();
+    async configureAuth(freshRepository) {
+        // Remove possible previous values. A repository that was just
+        // initialized by this action cannot contain previous auth config
+        // (local or submodule) or SSH key state, so skip the removal spawns.
+        if (!freshRepository) {
+            await this.removeAuth();
+        }
         // Configure new values
         await this.configureSsh();
         await this.configureToken();
@@ -41760,7 +41764,12 @@ async function getSource(settings) {
         // Save state for POST action
         setRepositoryPath(settings.repositoryPath);
         // Initialize the repository
+        let freshRepository = false;
         if (!directoryExistsSync(external_path_namespaceObject.join(settings.repositoryPath, '.git'))) {
+            // A .git file (worktree/submodule) can point at an existing git
+            // directory with previous config; only a completely absent .git
+            // guarantees the repository initialized below starts empty.
+            freshRepository = !existsSync(external_path_namespaceObject.join(settings.repositoryPath, '.git'));
             startGroup('Determining repository object format');
             const objectFormatResult = await tryGetRepositoryObjectFormat(settings.authToken, settings.repositoryOwner, settings.repositoryName, settings.githubServerUrl, settings.commit);
             const objectFormat = objectFormatResult.succeeded
@@ -41787,7 +41796,7 @@ async function getSource(settings) {
         }
         // Configure auth
         startGroup('Setting up auth');
-        await authHelper.configureAuth();
+        await authHelper.configureAuth(freshRepository);
         endGroup();
         // Determine the default branch
         if (!settings.ref && !settings.commit) {

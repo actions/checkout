@@ -16,7 +16,7 @@ const IS_WINDOWS = process.platform === 'win32'
 const SSH_COMMAND_KEY = 'core.sshCommand'
 
 export interface IGitAuthHelper {
-  configureAuth(): Promise<void>
+  configureAuth(freshRepository?: boolean): Promise<void>
   configureGlobalAuth(): Promise<void>
   configureSubmoduleAuth(): Promise<void>
   configureTempGlobalConfig(): Promise<string>
@@ -73,9 +73,13 @@ class GitAuthHelper {
     }
   }
 
-  async configureAuth(): Promise<void> {
-    // Remove possible previous values
-    await this.removeAuth()
+  async configureAuth(freshRepository?: boolean): Promise<void> {
+    // Remove possible previous values. A repository that was just
+    // initialized by this action cannot contain previous auth config
+    // (local or submodule) or SSH key state, so skip the removal spawns.
+    if (!freshRepository) {
+      await this.removeAuth()
+    }
 
     // Configure new values
     await this.configureSsh()

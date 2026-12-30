@@ -106,9 +106,16 @@ export async function getSource(settings: IGitSourceSettings): Promise<void> {
     stateHelper.setRepositoryPath(settings.repositoryPath)
 
     // Initialize the repository
+    let freshRepository = false
     if (
       !fsHelper.directoryExistsSync(path.join(settings.repositoryPath, '.git'))
     ) {
+      // A .git file (worktree/submodule) can point at an existing git
+      // directory with previous config; only a completely absent .git
+      // guarantees the repository initialized below starts empty.
+      freshRepository = !fsHelper.existsSync(
+        path.join(settings.repositoryPath, '.git')
+      )
       core.startGroup('Determining repository object format')
       const objectFormatResult =
         await githubApiHelper.tryGetRepositoryObjectFormat(
@@ -147,7 +154,7 @@ export async function getSource(settings: IGitSourceSettings): Promise<void> {
     }
     // Configure auth
     core.startGroup('Setting up auth')
-    await authHelper.configureAuth()
+    await authHelper.configureAuth(freshRepository)
     core.endGroup()
 
     // Determine the default branch
