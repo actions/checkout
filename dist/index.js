@@ -35775,42 +35775,23 @@ class GitCommandManager {
         for (const arg of refSpec) {
             args.push(arg);
         }
-        await execute(async (isLastAttempt) => {
-            if (isLastAttempt) {
-                await this.execGit(args);
-                return;
-            }
-            // Keep retry diagnostics in the log without marking a recovered fetch as a failure.
-            unregister();
-            try {
-                await this.execGit(args);
-            }
-            finally {
-                register();
-            }
-        });
+        await this.execGitWithRetry(args);
     }
     async getDefaultBranch(repositoryUrl) {
-        let output;
-        await execute(async () => {
-            output = await this.execGit([
-                'ls-remote',
-                '--quiet',
-                '--exit-code',
-                '--symref',
-                repositoryUrl,
-                'HEAD'
-            ]);
-        });
-        if (output) {
-            // Satisfy compiler, will always be set
-            for (let line of output.stdout.trim().split('\n')) {
-                line = line.trim();
-                if (line.startsWith('ref:') || line.endsWith('HEAD')) {
-                    return line
-                        .substr('ref:'.length, line.length - 'ref:'.length - 'HEAD'.length)
-                        .trim();
-                }
+        const output = await this.execGitWithRetry([
+            'ls-remote',
+            '--quiet',
+            '--exit-code',
+            '--symref',
+            repositoryUrl,
+            'HEAD'
+        ]);
+        for (let line of output.stdout.trim().split('\n')) {
+            line = line.trim();
+            if (line.startsWith('ref:') || line.endsWith('HEAD')) {
+                return line
+                    .substr('ref:'.length, line.length - 'ref:'.length - 'HEAD'.length)
+                    .trim();
             }
         }
         throw new Error('Unexpected output when retrieving default branch');
@@ -35840,11 +35821,7 @@ class GitCommandManager {
         return !output.stdout.trim().startsWith('refs/heads/');
     }
     async lfsFetch(ref) {
-        const args = ['lfs', 'fetch', 'origin', ref];
-        const that = this;
-        await execute(async () => {
-            await that.execGit(args);
-        });
+        await this.execGitWithRetry(['lfs', 'fetch', 'origin', ref]);
     }
     async lfsInstall() {
         await this.execGit(['lfs', 'install', '--local']);
@@ -36002,6 +35979,21 @@ class GitCommandManager {
         const result = new GitCommandManager();
         await result.initializeCommandManager(workingDirectory, lfs, doSparseCheckout);
         return result;
+    }
+    async execGitWithRetry(args) {
+        return await execute(async (isLastAttempt) => {
+            if (isLastAttempt) {
+                return await this.execGit(args);
+            }
+            // Keep Git diagnostics in the log without annotating an attempt we can retry.
+            unregister();
+            try {
+                return await this.execGit(args);
+            }
+            finally {
+                register();
+            }
+        });
     }
     async execGit(args, allowAllExitCodes = false, silent = false, customListeners = {}) {
         directoryExistsSync(this.workingDirectory, true);
