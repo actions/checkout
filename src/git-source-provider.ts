@@ -15,6 +15,16 @@ import {
 } from './git-command-manager.js'
 import {IGitSourceSettings} from './git-source-settings.js'
 
+// Parse the commit SHA from the header line of `git log -1` output
+// (`commit <sha>`), so the SHA does not need a second git spawn.
+// Returns undefined when the header does not carry a full SHA, for
+// example with a custom log format or log.abbrevCommit, in which case
+// the caller falls back to an explicit `git log -1 --format=%H`.
+export function parseCommitSHA(commitInfo: string): string | undefined {
+  const match = commitInfo.match(/^commit ([0-9a-f]{40}|[0-9a-f]{64})\b/)
+  return match?.[1]
+}
+
 export async function getSource(settings: IGitSourceSettings): Promise<void> {
   // Repository URL
   core.info(
@@ -299,9 +309,13 @@ export async function getSource(settings: IGitSourceSettings): Promise<void> {
     // Get commit information
     const commitInfo = await git.log1()
 
-    // Log commit sha
-    const commitSHA = await git.log1('--format=%H')
-    core.setOutput('commit', commitSHA.trim())
+    // Log commit sha, parsed from the commit info above to avoid a
+    // second git spawn. Fall back to an explicit log call when the
+    // commit info does not start with a full 'commit <sha>' header.
+    const commitSHA =
+      parseCommitSHA(commitInfo) ?? (await git.log1('--format=%H')).trim()
+    core.info(commitSHA)
+    core.setOutput('commit', commitSHA)
 
     // Check for incorrect pull request merge commit
     await refHelper.checkCommitInfo(
