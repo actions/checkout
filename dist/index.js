@@ -35684,6 +35684,31 @@ class GitCommandManager {
         return result;
     }
     async disableSparseCheckout() {
+        // Fast path: no sparse state on disk and sparse checkout is not
+        // enabled by any config scope. 'git sparse-checkout disable' plus
+        // the worktreeConfig unset below would then be a no-op (disable
+        // only adds extensions.worktreeConfig, which is unset right after),
+        // so one config query replaces two spawns. Any doubt (a .git file,
+        // sparse patterns, per-worktree config, or a sparse/worktreeConfig
+        // mention in the local config) takes the original path.
+        const gitDir = external_path_namespaceObject.join(this.workingDirectory, '.git');
+        let localSparseState = true;
+        try {
+            localSparseState =
+                !external_fs_namespaceObject.statSync(gitDir).isDirectory() ||
+                    external_fs_namespaceObject.existsSync(external_path_namespaceObject.join(gitDir, 'info', 'sparse-checkout')) ||
+                    external_fs_namespaceObject.existsSync(external_path_namespaceObject.join(gitDir, 'config.worktree')) ||
+                    /sparsecheckout|worktreeconfig/i.test(external_fs_namespaceObject.readFileSync(external_path_namespaceObject.join(gitDir, 'config'), 'utf8'));
+        }
+        catch {
+            localSparseState = true;
+        }
+        if (!localSparseState) {
+            const output = await this.execGit(['config', '--get', 'core.sparseCheckout'], true);
+            if (output.stdout.trim().toLowerCase() !== 'true') {
+                return;
+            }
+        }
         await this.execGit(['sparse-checkout', 'disable']);
         // Disabling 'sparse-checkout` leaves behind an undesirable side-effect in config (even in a pristine environment).
         await this.tryConfigUnset('extensions.worktreeConfig', false);

@@ -1,3 +1,6 @@
+import * as fs from 'fs'
+import * as os from 'os'
+import * as path from 'path'
 import {
   jest,
   describe,
@@ -570,5 +573,48 @@ describe('git user-agent with orchestration ID', () => {
     expect(capturedEnv['GIT_HTTP_USER_AGENT']).toBe(
       'git/2.18 (github-actions-checkout)'
     )
+  })
+
+  it('disableSparseCheckout skips disable when no sparse state', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'checkout-sparse-'))
+    fs.mkdirSync(path.join(dir, '.git'), {recursive: true})
+    fs.writeFileSync(
+      path.join(dir, '.git', 'config'),
+      '[core]\n\tbare = false\n'
+    )
+    const calls: string[][] = []
+    mockExec.mockImplementation((path: any, args: any, options: any) => {
+      calls.push(args)
+      if (args.includes('version')) {
+        options.listeners.stdout(Buffer.from('2.43'))
+        return 0
+      }
+      return 1 // config --get core.sparseCheckout: unset
+    })
+    git = await commandManager.createCommandManager(dir, false, false)
+    calls.length = 0
+    await git.disableSparseCheckout()
+    expect(calls).toEqual([['config', '--get', 'core.sparseCheckout']])
+    fs.rmSync(dir, {recursive: true, force: true})
+  })
+
+  it('disableSparseCheckout disables when sparse patterns exist', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'checkout-sparse-'))
+    fs.mkdirSync(path.join(dir, '.git', 'info'), {recursive: true})
+    fs.writeFileSync(path.join(dir, '.git', 'config'), '[core]\n')
+    fs.writeFileSync(path.join(dir, '.git', 'info', 'sparse-checkout'), '/*\n')
+    const calls: string[][] = []
+    mockExec.mockImplementation((path: any, args: any, options: any) => {
+      calls.push(args)
+      if (args.includes('version')) {
+        options.listeners.stdout(Buffer.from('2.43'))
+      }
+      return 0
+    })
+    git = await commandManager.createCommandManager(dir, false, false)
+    calls.length = 0
+    await git.disableSparseCheckout()
+    expect(calls[0]).toEqual(['sparse-checkout', 'disable'])
+    fs.rmSync(dir, {recursive: true, force: true})
   })
 })
